@@ -2,17 +2,34 @@ import json
 import streamlit.components.v1 as components
 
 
-def render_ecorche_3d_viewer(selected_regions: list, side_affected: str = "Right"):
+def render_ecorche_3d_viewer(
+    selected_regions=None,
+    side_affected: str = "Right",
+    patient_gender: str = "Male",
+):
+  """
+    Gender-Adaptive 3D Musculoskeletal Ecorche & Deep Joint Cutaway Viewer (Three.js WebGL).
+    Accepts positional or keyword arguments and safely normalizes inputs so it never raises TypeError.
     """
-    Improved 3D Musculoskeletal Ecorche & Deep Joint Cutaway Viewer (Three.js WebGL):
-    - Highlights selected body regions with warm anatomical glow pulses
-    - Switchable Full Body Ecorche, Deep Shoulder Cutaway, and Spine & Pelvis Cutaway
-    - Translucent Skin Shell toggle, Front/Back/Left/Right presets, zoom, and numbered pain pins
-    """
-    active_json = json.dumps(selected_regions or [])
-    side_json = json.dumps(side_affected or "Right")
+  if isinstance(selected_regions, (set, tuple)):
+    regions_list = list(selected_regions)
+  elif isinstance(selected_regions, list):
+    regions_list = selected_regions
+  elif isinstance(selected_regions, str) and selected_regions.strip():
+    regions_list = [
+        r.strip() for r in selected_regions.split(",") if r.strip()
+    ]
+  else:
+    regions_list = []
 
-    html_code = f"""
+  side_str = str(side_affected or "Right").strip()
+  gender_norm = str(patient_gender or "Male").strip() or "Male"
+
+  active_json = json.dumps(regions_list)
+  side_json = json.dumps(side_str)
+  gender_json = json.dumps(gender_norm)
+
+  html_code = f"""
     <!DOCTYPE html>
     <html>
     <head>
@@ -23,7 +40,7 @@ def render_ecorche_3d_viewer(selected_regions: list, side_affected: str = "Right
           color: #F8FAFC;
         }}
         #wrap {{
-          position: relative; width: 100%; height: 540px;
+          position: relative; width: 100%; height: 550px;
           border-radius: 12px; overflow: hidden; border: 1px solid #CBD5E1;
           background: radial-gradient(circle at 50% 38%, #26334D 0%, #0F172A 100%);
         }}
@@ -58,7 +75,7 @@ def render_ecorche_3d_viewer(selected_regions: list, side_affected: str = "Right
       <div id="wrap">
         <div class="top-hud">
           <div class="btn-row">
-            <button id="mode-full" class="vbtn active" onclick="setMode('full')">Full Ecorche</button>
+            <button id="mode-full" class="vbtn active" onclick="setMode('full')">Full Ecorche ({gender_norm})</button>
             <button id="mode-shoulder" class="vbtn" onclick="setMode('shoulder')">Shoulder Cutaway</button>
             <button id="mode-spine" class="vbtn" onclick="setMode('spine')">Spine & Pelvis</button>
             <button id="btn-skin" class="vbtn" onclick="toggleSkin()">Skin Shell: ON</button>
@@ -68,10 +85,10 @@ def render_ecorche_3d_viewer(selected_regions: list, side_affected: str = "Right
             <button class="vbtn" onclick="setAngle(-Math.PI/2)">Right</button>
             <button class="vbtn clear" onclick="clearPins()">Clear Pins</button>
           </div>
-          <span id="badge">3D Ecorche Active • Click muscle to drop pain pin</span>
+          <span id="badge">{gender_norm} 3D Ecorche • Click muscle to drop pain pin</span>
         </div>
         <div class="bottom-hud">
-          <span>Drag 360 deg • Scroll to zoom • Selected regions glow orange • Click to pin pain</span>
+          <span>Drag 360° • Scroll zoom • Auto-adapted to patient gender ({gender_norm}) • Click to pin pain</span>
           <span id="pin-readout">Pain pins: 0</span>
         </div>
       </div>
@@ -80,6 +97,9 @@ def render_ecorche_3d_viewer(selected_regions: list, side_affected: str = "Right
       <script>
         const activeRegions = new Set({active_json});
         const sideFilter = {side_json};
+        const patientGender = {gender_json};
+        const isFemale = patientGender.toLowerCase() === "female";
+
         const container = document.getElementById('wrap');
         const badgeEl = document.getElementById('badge');
         const pinReadoutEl = document.getElementById('pin-readout');
@@ -166,41 +186,54 @@ def render_ecorche_3d_viewer(selected_regions: list, side_affected: str = "Right
           return mesh;
         }}
 
-        addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.105, 24, 20), 0xC9A86A, 0, 1.66, 0, 0,0,0, 0.90, 1.12, 1.0, "TMJ / Jaw", "Temporalis / Cranium", 0);
-        addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.078, 20, 16), 0xD9777F, 0, 1.56, 0.03, 0,0,0, 0.85, 0.82, 0.88, "TMJ / Jaw", "Masseter / TMJ Capsule", 0);
-        addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.048, 0.056, 0.14, 20), 0x6E8FB8, 0, 1.46, -0.01, 0,0,0, 1,1,1, "Cervical Spine (Neck)", "Cervical Paraspinal / SCM", 0);
-        addPart(fullBodyGroup, clickableFull, new THREE.BoxGeometry(0.012, 0.28, 0.03), 0xF1EDE1, 0, 1.11, 0.082, 0,0,0, 1,1,1, "Lumbar Spine (Lower Back)", "Linea Alba", 0, 0.32);
+        const shoulderW = isFemale ? 0.172 : 0.198;
+        const hipW = isFemale ? 0.092 : 0.078;
+        const waistScale = isFemale ? 0.84 : 1.0;
+        const muscleBulk = isFemale ? 0.88 : 1.02;
+
+        addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.102, 24, 20), 0xC9A86A, 0, 1.66, 0, 0,0,0, 0.88, 1.12, 0.98, "TMJ / Jaw", "Temporalis / Cranium", 0);
+        addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.074, 20, 16), 0xD9777F, 0, 1.56, 0.03, 0,0,0, 0.82, 0.80, 0.86, "TMJ / Jaw", "Masseter / TMJ Capsule", 0);
+        addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(isFemale ? 0.042 : 0.049, isFemale ? 0.050 : 0.057, 0.14, 20), 0x6E8FB8, 0, 1.46, -0.01, 0,0,0, 1,1,1, "Cervical Spine (Neck)", "Cervical Paraspinal / SCM", 0);
+        addPart(fullBodyGroup, clickableFull, new THREE.BoxGeometry(0.012, 0.28, 0.03), 0xF1EDE1, 0, 1.11, 0.078, 0,0,0, 1,1,1, "Lumbar Spine (Lower Back)", "Linea Alba", 0, 0.32);
 
         [-1, 1].forEach(s => {{
-          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.082, 20, 16), 0xD9777F, s*0.078, 1.33, 0.055, 0,0,-s*0.18, 1.15, 0.82, 0.58, "Thoracic Spine (Upper Back)", "Pectoralis Major", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.088, 20, 16), 0xD9777F, s*0.082, 1.31, -0.058, 0,0,s*0.22, 1.15, 1.05, 0.55, "Thoracic Spine (Upper Back)", "Trapezius / Rhomboids", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.078 * muscleBulk, 20, 16), 0xD9777F, s*(isFemale ? 0.068 : 0.078), 1.33, 0.052, 0,0,-s*0.18, 1.12, 0.82, 0.56, "Thoracic Spine (Upper Back)", "Pectoralis Major", s);
+          if (isFemale) {{
+            addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.052, 20, 16), 0xE2C478, s*0.064, 1.28, 0.082, 0.15, 0, 0, 0.95, 0.92, 0.82, "Thoracic Spine (Upper Back)", "Anterior Thoracic / Pectoral Fascia", s, 0.55);
+          }}
+          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.085 * muscleBulk, 20, 16), 0xD9777F, s*0.076, 1.31, -0.056, 0,0,s*0.22, 1.12, 1.05, 0.54, "Thoracic Spine (Upper Back)", "Trapezius / Rhomboids", s);
+
           [1.20, 1.12, 1.04, 0.96].forEach(yy => {{
-            addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.038, 16, 14), 0xC85A68, s*0.042, yy, 0.075, 0,0,0, 1.05, 0.88, 0.55, "Lumbar Spine (Lower Back)", "Rectus Abdominis", s);
+            addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.036 * waistScale, 16, 14), 0xC85A68, s*0.038*waistScale, yy, 0.072, 0,0,0, 1.04, 0.88, 0.54, "Lumbar Spine (Lower Back)", "Rectus Abdominis", s);
           }});
-          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.052, 0.058, 0.24, 18), 0x7C73A8, s*0.115, 1.10, 0.01, 0,0,-s*0.06, 0.72, 1.0, 1.15, "Lumbar Spine (Lower Back)", "External Oblique", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.055, 0.065, 0.24, 18), 0x6E8FB8, s*0.065, 1.08, -0.055, 0,0,0, 1.0, 1.0, 0.75, "Lumbar Spine (Lower Back)", "Erector Spinae / Quadratus Lumborum", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.088, 20, 18), 0xD47A6A, s*0.078, 0.88, -0.055, 0,0,0, 1.02, 1.05, 0.82, "Hip & Groin", "Gluteus Maximus / Piriformis", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.068, 18, 16), 0x6E8FB8, s*0.095, 0.89, 0.042, 0,0,0, 0.95, 1.05, 0.75, "Hip & Groin", "Iliopsoas / TFL", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.066, 20, 18), 0xC96A52, s*0.195, 1.35, 0.0, 0,0,-s*0.25, 0.95, 1.25, 0.95, "Shoulder Complex", "Deltoid / Rotator Cuff", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.042, 0.036, 0.22, 18), 0xB86B84, s*0.235, 1.18, 0.012, 0,0,s*0.18, 1,1,1, "Shoulder Complex", "Biceps / Triceps Brachii", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.036, 16, 14), 0xF1EDE1, s*0.265, 1.06, 0.0, 0,0,0, 1,1,1, "Elbow & Forearm", "Lateral/Medial Epicondyle", s, 0.32);
-          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.036, 0.025, 0.22, 18), 0x6BA38B, s*0.295, 0.94, 0.015, 0,0,s*0.14, 1,1,1, "Elbow & Forearm", "Forearm Extensors / Flexors", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.032, 16, 14), 0xF1EDE1, s*0.325, 0.80, 0.025, 0,0,s*0.12, 0.65, 1.55, 0.95, "Wrist & Hand", "Carpal Tunnel / Wrist", s, 0.32);
-          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.072, 0.052, 0.34, 20), 0x88B06A, s*0.095, 0.66, 0.018, 0,0,-s*0.03, 0.95, 1.0, 1.05, "Hip & Groin", "Quadriceps Femoris", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.048, 0.036, 0.32, 16), 0x6E8FB8, s*0.058, 0.67, 0.0, 0,0,-s*0.05, 0.85, 1.0, 0.95, "Hip & Groin", "Hip Adductors", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.064, 0.048, 0.33, 18), 0xB86B84, s*0.092, 0.66, -0.025, 0,0,-s*0.03, 0.95, 1.0, 0.95, "Hip & Groin", "Hamstrings", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.046, 18, 16), 0xF1EDE1, s*0.095, 0.47, 0.015, 0,0,0, 0.95, 1.05, 1.0, "Knee Joint", "Patellofemoral / Meniscus", s, 0.32);
-          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.050, 0.032, 0.34, 20), 0x9E7BB5, s*0.095, 0.27, -0.008, 0,0,0, 0.95, 1.0, 1.05, "Knee Joint", "Gastrocnemius / Tibialis Anterior", s);
-          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.016, 0.020, 0.14, 12), 0xF1EDE1, s*0.095, 0.14, -0.028, 0,0,0, 1,1,1, "Ankle & Foot", "Achilles Tendon", s, 0.32);
-          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.038, 16, 14), 0xF1EDE1, s*0.095, 0.04, 0.038, 0,0,0, 0.88, 0.55, 1.85, "Ankle & Foot", "ATFL / Plantar Fascia", s, 0.32);
+          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.048*waistScale, 0.056*waistScale, 0.24, 18), 0x7C73A8, s*0.104*waistScale, 1.10, 0.01, 0,0,-s*0.06, 0.72, 1.0, 1.12, "Lumbar Spine (Lower Back)", "External Oblique", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.052, 0.062, 0.24, 18), 0x6E8FB8, s*0.062, 1.08, -0.054, 0,0,0, 1.0, 1.0, 0.74, "Lumbar Spine (Lower Back)", "Erector Spinae / Quadratus Lumborum", s);
+
+          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(isFemale ? 0.094 : 0.086, 20, 18), 0xD47A6A, s*hipW, 0.88, -0.056, 0,0,0, 1.04, 1.06, 0.86, "Hip & Groin", "Gluteus Maximus / Piriformis", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.066, 18, 16), 0x6E8FB8, s*(hipW + 0.015), 0.89, 0.042, 0,0,0, 0.95, 1.05, 0.75, "Hip & Groin", "Iliopsoas / TFL", s);
+
+          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.064 * muscleBulk, 20, 18), 0xC96A52, s*shoulderW, 1.35, 0.0, 0,0,-s*0.25, 0.95, 1.25, 0.95, "Shoulder Complex", "Deltoid / Rotator Cuff", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.040*muscleBulk, 0.034*muscleBulk, 0.22, 18), 0xB86B84, s*(shoulderW + 0.04), 1.18, 0.012, 0,0,s*0.18, 1,1,1, "Shoulder Complex", "Biceps / Triceps Brachii", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.034, 16, 14), 0xF1EDE1, s*(shoulderW + 0.07), 1.06, 0.0, 0,0,0, 1,1,1, "Elbow & Forearm", "Lateral/Medial Epicondyle", s, 0.32);
+          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.034*muscleBulk, 0.024*muscleBulk, 0.22, 18), 0x6BA38B, s*(shoulderW + 0.10), 0.94, 0.015, 0,0,s*0.14, 1,1,1, "Elbow & Forearm", "Forearm Extensors / Flexors", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.030, 16, 14), 0xF1EDE1, s*(shoulderW + 0.13), 0.80, 0.025, 0,0,s*0.12, 0.65, 1.55, 0.95, "Wrist & Hand", "Carpal Tunnel / Wrist", s, 0.32);
+
+          const legX = isFemale ? 0.098 : 0.095;
+          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.070*muscleBulk, 0.050*muscleBulk, 0.34, 20), 0x88B06A, s*legX, 0.66, 0.018, 0,0,-s*0.03, 0.95, 1.0, 1.05, "Hip & Groin", "Quadriceps Femoris", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.046*muscleBulk, 0.035*muscleBulk, 0.32, 16), 0x6E8FB8, s*(legX - 0.036), 0.67, 0.0, 0,0,-s*0.05, 0.85, 1.0, 0.95, "Hip & Groin", "Hip Adductors", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.062*muscleBulk, 0.046*muscleBulk, 0.33, 18), 0xB86B84, s*legX, 0.66, -0.025, 0,0,-s*0.03, 0.95, 1.0, 0.95, "Hip & Groin", "Hamstrings", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.044, 18, 16), 0xF1EDE1, s*legX, 0.47, 0.015, 0,0,0, 0.95, 1.05, 1.0, "Knee Joint", "Patellofemoral / Meniscus", s, 0.32);
+          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.048*muscleBulk, 0.031*muscleBulk, 0.34, 20), 0x9E7BB5, s*legX, 0.27, -0.008, 0,0,0, 0.95, 1.0, 1.05, "Knee Joint", "Gastrocnemius / Tibialis Anterior", s);
+          addPart(fullBodyGroup, clickableFull, new THREE.CylinderGeometry(0.015, 0.019, 0.14, 12), 0xF1EDE1, s*legX, 0.14, -0.028, 0,0,0, 1,1,1, "Ankle & Foot", "Achilles Tendon", s, 0.32);
+          addPart(fullBodyGroup, clickableFull, new THREE.SphereGeometry(0.036, 16, 14), 0xF1EDE1, s*legX, 0.04, 0.038, 0,0,0, 0.88, 0.55, 1.85, "Ankle & Foot", "ATFL / Plantar Fascia", s, 0.32);
         }});
 
         const torsoSkin = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.165, 0.145, 0.62, 24),
-          makeMat(0xF5E6DC, 0.25, 0.0, 0.18, false)
+          new THREE.CylinderGeometry(isFemale ? 0.148 : 0.165, isFemale ? 0.162 : 0.145, 0.62, 24),
+          makeMat(0xF5E6DC, 0.25, 0.0, 0.16, false)
         );
         torsoSkin.position.set(0, 1.12, 0);
-        torsoSkin.scale.set(1.08, 1.0, 0.68);
+        torsoSkin.scale.set(1.06, 1.0, 0.66);
         skinShellGroup.add(torsoSkin);
 
         addPart(shoulderDetailGroup, clickableShoulder, new THREE.CylinderGeometry(0.024, 0.028, 0.56, 18), 0xD6CBB5, 0.08, 1.42, 0.04, 0, 0, Math.PI/2 - 0.08, 1,1,1, "Shoulder Complex", "Clavicle / AC Joint", 0, 0.50);
@@ -223,7 +256,7 @@ def render_ecorche_3d_viewer(selected_regions: list, side_affected: str = "Right
           addPart(spineDetailGroup, clickableSpine, new THREE.CylinderGeometry(0.054, 0.054, 0.014, 18), 0x60A5FA, 0, vy - 0.026, 0, 0,0,0, 1.08, 1.0, 0.88, regName, `${{lbl}} Intervertebral Disc`, 0, 0.3);
         }}
         [-1, 1].forEach(s => {{
-          addPart(spineDetailGroup, clickableSpine, new THREE.TorusGeometry(0.14, 0.026, 12, 24, Math.PI * 0.9), 0xD6CBB5, s*0.11, 0.78, 0.02, 0.4, s*0.5, 0, 1,1,1, "Hip & Groin", "Iliac Crest / SI Joint", s, 0.5);
+          addPart(spineDetailGroup, clickableSpine, new THREE.TorusGeometry(isFemale ? 0.155 : 0.135, 0.026, 12, 24, Math.PI * 0.9), 0xD6CBB5, s*(isFemale ? 0.12 : 0.105), 0.78, 0.02, 0.4, s*0.5, 0, 1,1,1, "Hip & Groin", "Iliac Crest / SI Joint", s, 0.5);
           addPart(spineDetailGroup, clickableSpine, new THREE.CylinderGeometry(0.022, 0.018, 0.36, 14), 0xC85A68, s*0.075, 1.06, -0.04, 0,0,0, 1,1,1, "Lumbar Spine (Lower Back)", "Multifidus / Erector Spinae", s);
         }});
 
@@ -236,7 +269,7 @@ def render_ecorche_3d_viewer(selected_regions: list, side_affected: str = "Right
           document.getElementById('mode-shoulder').classList.toggle('active', mode === 'shoulder');
           document.getElementById('mode-spine').classList.toggle('active', mode === 'spine');
           const titles = {{
-            full: "3D Ecorche Active • Click muscle to drop pain pin",
+            full: `${{patientGender}} 3D Ecorche • Click muscle to drop pain pin`,
             shoulder: "Shoulder Deep Anatomy Cutaway",
             spine: "Spine, Discs & SI Joint Cutaway"
           }};
@@ -334,4 +367,4 @@ def render_ecorche_3d_viewer(selected_regions: list, side_affected: str = "Right
     </body>
     </html>
     """
-    components.html(html_code, height=554)
+  components.html(html_code, height=564)
