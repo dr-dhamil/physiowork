@@ -1,193 +1,308 @@
-import hashlib
+import datetime
+import json
+import os
+import uuid
 import pandas as pd
 import streamlit as st
-from supabase import create_client
-
-# ==============================================================================
-# DATABASE & AUTHENTICATION LAYER (SUPABASE + SESSION MEMORY FALLBACK)
-# ==============================================================================
-supabase = None
-db_connected = False
-
-# New physiowork Supabase credentials (st.secrets checked first if configured)
-EMBEDDED_SUPABASE_URL = "https://cavsikyqrvguuocegsmv.supabase.co"
-EMBEDDED_SUPABASE_KEY = "sb_publishable_9EmHVLBa0f9wSDv69MD2Mw_aruWo_fh"
 
 try:
-    SUPABASE_URL = (st.secrets.get("SUPABASE_URL") or EMBEDDED_SUPABASE_URL).strip()
-    SUPABASE_KEY = (st.secrets.get("SUPABASE_KEY") or EMBEDDED_SUPABASE_KEY).strip()
+    from supabase import Client, create_client
 except Exception:
-    SUPABASE_URL = EMBEDDED_SUPABASE_URL.strip()
-    SUPABASE_KEY = EMBEDDED_SUPABASE_KEY.strip()
+    create_client = None
+    Client = None
 
-try:
-    if SUPABASE_URL and SUPABASE_KEY and "PASTE_YOUR_FULL_KEY" not in SUPABASE_KEY:
-        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
-        db_connected = True
-except Exception:
-    supabase = None
-    db_connected = False
-
-
-def hash_password(raw_pw: str) -> str:
-    return hashlib.sha256(str(raw_pw).strip().encode("utf-8")).hexdigest()
-
+DEFAULT_BRANCHES = ["A-3 Paschim Vihar", "A-4 Paschim Vihar"]
 
 DEFAULT_CLINIC_SETTINGS = {
-    "clinic_title": "Dr. Geetanjali’s PhysioWorks",
-    "clinic_tagline": "Physiotherapy • Osteopathy • Chiropractic — A-3 & A-4 Paschim Vihar Clinical Suite",
-    "clinic_badge": "GET THE CARE YOU DESERVE",
-    "branches": "A-3 Paschim Vihar, A-4 Paschim Vihar",
-    "therapists": "Dr. Geetanjali, Dr. Rohan, Dr. Senior Consultant",
-    "default_sessions": 10,
-    "default_fee_inr": 800,
+    "clinic_title": "Dr. Geetanjali's PhysioWorks",
+    "clinic_tagline": "Evidence-Based Musculoskeletal, Neuro & Sports Rehabilitation",
+    "clinic_badge": "NABH-Aligned Clinical & Front-Desk Workspace",
     "logo_path": "image_500b64.jpg",
+    "default_fee_inr": 800,
+    "default_sessions": 10,
 }
 
-DEFAULT_STAFF_ACCOUNTS = [
+DEFAULT_STAFF = [
     {
         "staff_id": "STF-001",
-        "email": "dr.geetanjali@physioworks.in",
-        "password_hash": hash_password("admin123"),
         "full_name": "Dr. Geetanjali",
+        "email": "dr.geetanjali@physioworks.in",
+        "password": "admin123",
         "role": "Admin / Clinic Owner",
         "assigned_clinic": "All Clinics",
         "active": True,
     },
     {
         "staff_id": "STF-002",
+        "full_name": "Dr. Dhamil",
+        "email": "dhamil@physioworks.in",
+        "password": "admin123",
+        "role": "Admin / Clinic Owner",
+        "assigned_clinic": "All Clinics",
+        "active": True,
+    },
+    {
+        "staff_id": "STF-003",
+        "full_name": "Senior Physiotherapist",
         "email": "physio@physioworks.in",
-        "password_hash": hash_password("physio123"),
-        "full_name": "Dr. Rohan",
+        "password": "physio123",
         "role": "Physiotherapist",
         "assigned_clinic": "A-3 Paschim Vihar",
         "active": True,
     },
     {
-        "staff_id": "STF-003",
+        "staff_id": "STF-004",
+        "full_name": "Front Desk Coordinator",
         "email": "desk@physioworks.in",
-        "password_hash": hash_password("desk123"),
-        "full_name": "Front Desk Reception",
+        "password": "desk123",
         "role": "Front Desk",
-        "assigned_clinic": "A-4 Paschim Vihar",
+        "assigned_clinic": "A-3 Paschim Vihar",
         "active": True,
     },
 ]
 
+DEFAULT_SERVICES = [
+    {"service_name": "Initial Assessment + Consultation", "duration_min": 45, "fee_inr": 1000, "category": "Consultation"},
+    {"service_name": "Physiotherapy Follow-Up Session", "duration_min": 40, "fee_inr": 800, "category": "Session"},
+    {"service_name": "IFT (Interferential Therapy)", "duration_min": 30, "fee_inr": 600, "category": "Electrotherapy"},
+    {"service_name": "Ultrasound Therapy (HMS Sonomed)", "duration_min": 20, "fee_inr": 500, "category": "Electrotherapy"},
+    {"service_name": "CryoPush / Cold Compression", "duration_min": 25, "fee_inr": 650, "category": "Modality"},
+    {"service_name": "Dry Needling / MFR Session", "duration_min": 45, "fee_inr": 1200, "category": "Manual Therapy"},
+    {"service_name": "Home Visit Physiotherapy", "duration_min": 45, "fee_inr": 1500, "category": "Home Visit"},
+]
 
-def get_data(table_name: str) -> pd.DataFrame:
-    client = globals().get("supabase")
-    if client is not None:
-        try:
-            response = client.table(table_name).select("*").execute()
-            if response.data is not None:
-                return pd.DataFrame(response.data)
-        except Exception:
-            pass
-    if table_name not in st.session_state:
-        st.session_state[table_name] = pd.DataFrame()
-    return st.session_state[table_name]
+DEFAULT_PACKAGES = [
+    {"package_name": "5-Session Rehab Pack", "sessions": 5, "price_inr": 3500, "validity_days": 15},
+    {"package_name": "JOINT Package (10 Sessions)", "sessions": 10, "price_inr": 6500, "validity_days": 30},
+    {"package_name": "Post-Op Recovery Pack (15 Sessions)", "sessions": 15, "price_inr": 9000, "validity_days": 45},
+]
+
+DEFAULT_MACHINES = [
+    {"machine_name": "HMS Sonomed (Ultrasound)", "enabled": True},
+    {"machine_name": "HMS UniStim SS (IFT / TENS / MS)", "enabled": True},
+    {"machine_name": "CryoPush Cold Compression", "enabled": True},
+    {"machine_name": "Cervical / Lumbar Traction Unit", "enabled": True},
+    {"machine_name": "Dynamic Cupping & Dry Needling Kit", "enabled": True},
+]
+
+SEED_PROTOCOL_KB = [
+    {
+        "protocol_id": "PRT-SHD-001",
+        "body_region": "Shoulder Complex",
+        "gender_group": "All",
+        "age_group": "30-60",
+        "irritability": "Moderate",
+        "condition_stage": "Subacute (3-12 wks)",
+        "clinical_pattern": "Subacromial Impingement / Rotator Cuff Tendinopathy (Painful Arc 60-120 deg, Hawkins-Kennedy +ve)",
+        "modalities": "HMS Sonomed Ultrasound + Scapular Taping",
+        "exercise_protocol": "Isometric ER 3x15s, Wall Slides 3x10, Scapular Retraction Rows 3x12",
+        "home_exercises": "Pendulum swings, Wall angels 2x10, Sleep with pillow under arm",
+        "recommended_sessions": 10,
+        "outcome_delta_nprs": 4.2,
+        "success_rating": 5,
+        "source": "Clinic Master Protocol",
+    },
+    {
+        "protocol_id": "PRT-LUM-001",
+        "body_region": "Lumbar Spine (Lower Back)",
+        "gender_group": "All",
+        "age_group": "25-55",
+        "irritability": "High",
+        "condition_stage": "Acute (0-3 wks)",
+        "clinical_pattern": "L4-L5 / L5-S1 Discogenic Radiculopathy (SLR +ve <60 deg, Centralizes on Extension)",
+        "modalities": "HMS UniStim IFT + Intermittent Lumbar Traction",
+        "exercise_protocol": "McKenzie Prone Press-Ups 3x10, Bird-Dog 2x8 (5s hold), Glute Bridge 3x12",
+        "home_exercises": "Hourly standing lumbar extensions, Lumbar roll while sitting, Avoid slumped flexion",
+        "recommended_sessions": 12,
+        "outcome_delta_nprs": 5.0,
+        "success_rating": 5,
+        "source": "Clinic Master Protocol",
+    },
+    {
+        "protocol_id": "PRT-KNE-001",
+        "body_region": "Knee Joint",
+        "gender_group": "All",
+        "age_group": "18-45",
+        "irritability": "Low",
+        "condition_stage": "Subacute (3-12 wks)",
+        "clinical_pattern": "Patellofemoral Pain Syndrome / VMO Lag (Clarke's +ve, Mild Effusion)",
+        "modalities": "CryoPush Cold Compression + McConnell Patellar Taping",
+        "exercise_protocol": "Terminal Knee Extension 3x15, Side-Lying Clamshells 3x15, Spanish Squats 3x10",
+        "home_exercises": "Quad sets 3x15, Step-down control on 4-inch step, Post-walk icing 15 min",
+        "recommended_sessions": 8,
+        "outcome_delta_nprs": 4.5,
+        "success_rating": 5,
+        "source": "Clinic Master Protocol",
+    },
+]
 
 
-def save_data(table_name: str, row_dict: dict) -> bool:
-    client = globals().get("supabase")
-    saved_cloud = False
-    if client is not None:
-        try:
-            client.table(table_name).insert(row_dict).execute()
-            saved_cloud = True
-        except Exception as e:
-            st.warning(f"Cloud sync fallback ({table_name}): {e}")
-    if table_name not in st.session_state:
-        st.session_state[table_name] = pd.DataFrame()
-    new_df = pd.DataFrame([row_dict])
-    st.session_state[table_name] = pd.concat([st.session_state[table_name], new_df], ignore_index=True)
-    return saved_cloud
-
-
-def get_clinic_settings() -> dict:
-    if "clinic_settings_cache" not in st.session_state:
-        st.session_state["clinic_settings_cache"] = DEFAULT_CLINIC_SETTINGS.copy()
-        df = get_data("clinic_settings")
-        if not df.empty:
-            latest = df.iloc[-1].to_dict()
-            for k in DEFAULT_CLINIC_SETTINGS:
-                if k in latest and latest[k] not in (None, ""):
-                    st.session_state["clinic_settings_cache"][k] = latest[k]
-    return st.session_state["clinic_settings_cache"]
-
-
-def save_clinic_settings(updated_dict: dict):
-    st.session_state["clinic_settings_cache"] = updated_dict.copy()
-    save_data("clinic_settings", updated_dict)
-
-
-def get_branches_list() -> list:
-    cfg = get_clinic_settings()
-    raw = str(cfg.get("branches", "A-3 Paschim Vihar, A-4 Paschim Vihar"))
-    items = [b.strip() for b in raw.split(",") if b.strip()]
-    return items or ["A-3 Paschim Vihar", "A-4 Paschim Vihar"]
-
-
-def get_therapists_list() -> list:
-    cfg = get_clinic_settings()
-    raw = str(cfg.get("therapists", "Dr. Geetanjali, Dr. Rohan, Dr. Senior Consultant"))
-    items = [t.strip() for t in raw.split(",") if t.strip()]
-    return items or ["Dr. Geetanjali", "Dr. Rohan"]
-
-
-def get_staff_directory() -> pd.DataFrame:
-    df = get_data("staff_users")
-    if df.empty:
-        return pd.DataFrame(DEFAULT_STAFF_ACCOUNTS)
-    return df
-
-
-def authenticate_staff(login_id: str, raw_password: str):
-    staff_df = get_staff_directory()
-    pw_hash = hash_password(raw_password)
-    clean_id = str(login_id).strip().lower()
-
-    for _, row in staff_df.iterrows():
-        email_val = str(row.get("email", "")).strip().lower()
-        sid_val = str(row.get("staff_id", "")).strip().lower()
-        stored_hash = str(row.get("password_hash", "")).strip()
-        is_active = row.get("active", True)
-        if is_active is False:
-            continue
-        if clean_id in (email_val, sid_val) and (
-            pw_hash == stored_hash or str(raw_password).strip() == stored_hash
-        ):
-            return dict(row)
+def _get_supabase_client():
+    if create_client is None:
+        return None
+    try:
+        url = st.secrets.get("https://cavsikyqrvguuocegsmv.supabase.co") or os.environ.get("https://cavsikyqrvguuocegsmv.supabase.co")
+        key = st.secrets.get("sb_publishable_9EmHVLBa0f9wSDv69MD2Mw_aruWo_fh") or os.environ.get("sb_publishable_9EmHVLBa0f9wSDv69MD2Mw_aruWo_fh")
+        if url and key:
+            return create_client(str(url).strip(), str(key).strip())
+    except Exception:
+        pass
     return None
 
 
-def update_appointment_status(appt_id: str, new_status: str):
-    client = globals().get("supabase")
-    if client is not None:
+_SB = _get_supabase_client()
+db_connected = _SB is not None
+
+
+def _init_session_store():
+    if "pw_store" not in st.session_state:
+        st.session_state["pw_store"] = {
+            "staff_users": list(DEFAULT_STAFF),
+            "clinic_settings": [dict(DEFAULT_CLINIC_SETTINGS)],
+            "patients": [],
+            "appointments": [],
+            "assessments": [],
+            "daily_logs": [],
+            "billing": [],
+            "protocol_kb": list(SEED_PROTOCOL_KB),
+            "services_catalog": list(DEFAULT_SERVICES),
+            "packages_catalog": list(DEFAULT_PACKAGES),
+            "machines_catalog": list(DEFAULT_MACHINES),
+            "tasks": [],
+            "enquiries": [],
+        }
+
+
+def col_val(df: pd.DataFrame, candidates: list):
+    if df is None or df.empty:
+        return None
+    lower_map = {c.lower(): c for c in df.columns}
+    for cand in candidates:
+        if cand in df.columns:
+            return cand
+        if cand.lower() in lower_map:
+            return lower_map[cand.lower()]
+    return None
+
+
+def get_data(table_name: str) -> pd.DataFrame:
+    _init_session_store()
+    if _SB is not None:
         try:
-            client.table("appointments").update({"status": new_status}).eq("appointment_id", appt_id).execute()
+            res = _SB.table(table_name).select("*").execute()
+            rows = res.data or []
+            if rows:
+                return pd.DataFrame(rows)
         except Exception:
             pass
-    if "appointments" in st.session_state and not st.session_state["appointments"].empty:
-        df = st.session_state["appointments"].copy()
-        if "appointment_id" in df.columns and "status" in df.columns:
-            df.loc[df["appointment_id"] == appt_id, "status"] = new_status
-            st.session_state["appointments"] = df
+    local_rows = st.session_state["pw_store"].get(table_name, [])
+    return pd.DataFrame(local_rows) if local_rows else pd.DataFrame()
 
 
-def filter_by_clinic(df: pd.DataFrame, selected_clinic: str) -> pd.DataFrame:
-    if df.empty or selected_clinic == "All Clinics":
+def save_data(table_name: str, record: dict) -> dict:
+    _init_session_store()
+    rec = dict(record)
+    if "created_at" not in rec:
+        rec["created_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+
+    if _SB is not None:
+        try:
+            res = _SB.table(table_name).insert(rec).execute()
+            if res.data:
+                return res.data[0]
+        except Exception:
+            pass
+
+    if table_name not in st.session_state["pw_store"]:
+        st.session_state["pw_store"][table_name] = []
+    if "id" not in rec:
+        rec["id"] = str(uuid.uuid4())[:8]
+    st.session_state["pw_store"][table_name].append(rec)
+    return rec
+
+
+def update_record(table_name: str, match_col: str, match_val, updates: dict) -> bool:
+    _init_session_store()
+    if _SB is not None:
+        try:
+            _SB.table(table_name).update(updates).eq(match_col, match_val).execute()
+        except Exception:
+            pass
+    rows = st.session_state["pw_store"].get(table_name, [])
+    updated = False
+    for r in rows:
+        if str(r.get(match_col)) == str(match_val):
+            r.update(updates)
+            updated = True
+    return updated
+
+
+def filter_by_clinic(df: pd.DataFrame, active_clinic: str) -> pd.DataFrame:
+    if df is None or df.empty or not active_clinic or active_clinic == "All Clinics":
+        return df if df is not None else pd.DataFrame()
+    c_col = col_val(df, ["clinic", "branch", "Clinic"])
+    if not c_col:
         return df
-    for c in ("clinic", "Clinic", "clinic_id"):
-        if c in df.columns:
-            return df[df[c] == selected_clinic]
+    return df[df[c_col].astype(str).str.strip() == active_clinic.strip()].copy()
+
+
+def get_clinic_settings() -> dict:
+    df = get_data("clinic_settings")
+    if not df.empty:
+        row = df.iloc[-1].to_dict()
+        merged = dict(DEFAULT_CLINIC_SETTINGS)
+        merged.update({k: v for k, v in row.items() if v is not None and str(v) != ""})
+        return merged
+    return dict(DEFAULT_CLINIC_SETTINGS)
+
+
+def get_branches_list() -> list:
+    return list(DEFAULT_BRANCHES)
+
+
+def get_therapists_list() -> list:
+    df = get_data("staff_users")
+    if not df.empty and "full_name" in df.columns:
+        clinicians = df[df["role"].isin(["Admin / Clinic Owner", "Physiotherapist"])]["full_name"].dropna().tolist()
+        if clinicians:
+            return clinicians
+    return ["Dr. Geetanjali", "Dr. Dhamil", "Senior Physiotherapist"]
+
+
+def authenticate_staff(login_id: str, password: str):
+    df = get_data("staff_users")
+    if df.empty:
+        return None
+    lid = str(login_id or "").strip().lower()
+    pwd = str(password or "").strip()
+    for _, row in df.iterrows():
+        email_m = str(row.get("email", "")).strip().lower() == lid
+        sid_m = str(row.get("staff_id", "")).strip().lower() == lid
+        if (email_m or sid_m) and str(row.get("password", "")).strip() == pwd:
+            if row.get("active", True):
+                return row.to_dict()
+    return None
+
+
+def query_similar_protocols(body_regions: list, irritability: str = "", stage: str = "", gender: str = "") -> pd.DataFrame:
+    """
+    Retrieves matching historical clinic protocols & AI-verified regimens from protocol_kb
+    for decision support and future ML feature training.
+    """
+    kb = get_data("protocol_kb")
+    if kb.empty:
+        return pd.DataFrame()
+    df = kb.copy()
+    if body_regions and "body_region" in df.columns:
+        pattern = "|".join([r.split("(")[0].strip() for r in body_regions if r])
+        if pattern:
+            matched = df[df["body_region"].astype(str).str.contains(pattern, case=False, na=False)]
+            if not matched.empty:
+                df = matched
+    if irritability and "irritability" in df.columns:
+        irr_m = df[df["irritability"].astype(str).str.lower() == irritability.lower()]
+        if not irr_m.empty:
+            df = irr_m
+    if "success_rating" in df.columns:
+        df = df.sort_values(by="success_rating", ascending=False)
     return df
-
-
-def col_val(df: pd.DataFrame, col_options: list, default: str = "") -> str:
-    for c in col_options:
-        if c in df.columns:
-            return c
-    return default
-
