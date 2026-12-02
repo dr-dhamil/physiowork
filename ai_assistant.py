@@ -8,7 +8,6 @@ try:
 except Exception:
     genai = None
 
-# Optional embedded fallback (prefer Streamlit Secrets or GEMINI_API_KEY env var)
 EMBEDDED_GEMINI_API_KEY = ""
 
 
@@ -19,7 +18,7 @@ def get_gemini_api_key() -> str:
             return str(s_val).strip()
     except Exception:
         pass
-    e_val = os.environ.get("GEMINI_API_KEY")
+    e_val = os.environ.get("AQ.Ab8RN6JfoJBPrMm5AvpjzN0EcLDn1lcK0NBguCH3xmfM-lCF_A")
     if e_val and e_val.strip():
         return e_val.strip()
     if EMBEDDED_GEMINI_API_KEY and EMBEDDED_GEMINI_API_KEY.strip():
@@ -28,28 +27,23 @@ def get_gemini_api_key() -> str:
 
 
 def generate_clinical_insights(context_payload: dict, detailed_plan: bool = False) -> str:
-    """
-    On-demand Gemini clinical decision-support engine for PhysioWorks.
-    Uses free-tier friendly Gemini models (gemini-2.5-flash / gemini-2.5-flash-lite)
-    with SDK + REST fallback, plus a deterministic clinical fallback when offline.
-    """
     api_key = get_gemini_api_key()
     mode_instruction = (
-        "Generate a structured, session-by-session rehabilitation protocol tailored to the exact "
-        "regional ROM, MMT grade, special tests, SINSS irritability, and safety precautions below. "
-        "Include: (1) Clinical Hypothesis & Tissue Differentiation, (2) Contraindications & Load Guardrails, "
-        "(3) Phase 1 Pain Modulation & Mobility (with modality parameters), (4) Phase 2 Strengthening & Motor Control "
-        "(exact sets, reps, hold times), and (5) Reassessment Milestones & Outcome Scale target."
+        "Generate a structured, session-by-session rehabilitation protocol tailored to the patient's gender, "
+        "regional ROM, MMT grade, special tests, SINSS irritability, prior baseline comparison (if Re-Assessment), "
+        "and matched clinic protocol precedents. Include: (1) Clinical Hypothesis & Progress Delta, "
+        "(2) Contraindications & Load Guardrails, (3) Phase 1 Pain Modulation & Mobility, "
+        "(4) Phase 2 Strengthening & Motor Control (exact sets/reps), and (5) Outcome Scale Reassessment Targets."
         if detailed_plan
-        else "Provide a concise clinical insight summary (5-6 crisp bullet points) covering probable tissue/kinetic "
-        "driver, SINSS load tolerance, key red-flag/comorbidity precautions, and primary rehab focus."
+        else "Provide a concise 5-bullet clinical summary covering probable tissue driver, SINSS load tolerance, "
+        "gender/comorbidity precautions, baseline-to-current progress (if re-assessment), and primary rehab focus."
     )
 
     prompt = (
         "You are a clinical physiotherapy decision-support assistant for Dr. Geetanjali's PhysioWorks.\n"
         "Frame all observations as clinical support for licensed physiotherapists (not a standalone medical diagnosis).\n"
         f"{mode_instruction}\n\n"
-        f"Structured Assessment Data:\n{json.dumps(context_payload, indent=2)}"
+        f"Structured Clinical Payload:\n{json.dumps(context_payload, indent=2)}"
     )
 
     models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
@@ -94,6 +88,8 @@ def generate_clinical_insights(context_payload: dict, detailed_plan: bool = Fals
 
     regions = ", ".join(context_payload.get("affected_regions") or ["General Musculoskeletal"])
     side = context_payload.get("side_affected", "Right")
+    gender = context_payload.get("patient_gender", "Adult")
+    visit_type = context_payload.get("assessment_type", "Initial Assessment")
     nprs_act = context_payload.get("nprs_activity", "N/A")
     irr = context_payload.get("irritability", "Moderate")
     stage = context_payload.get("condition_stage", "Subacute")
@@ -104,7 +100,7 @@ def generate_clinical_insights(context_payload: dict, detailed_plan: bool = Fals
     if not detailed_plan:
         return (
             f"{status_note}\n\n"
-            f"- **Region & Side:** {regions} ({side})\n"
+            f"- **Visit & Profile:** {visit_type} | {gender} | {regions} ({side})\n"
             f"- **SINSS Profile:** Activity NPRS {nprs_act}/10 | Irritability: {irr} | Stage: {stage}\n"
             f"- **Safety & Comorbidities:** {comorb}\n"
             f"- **Primary Rehab Focus:** Symptom modulation within pain limits, targeted joint/soft-tissue mobility, and progressive neuromuscular control."
@@ -112,10 +108,10 @@ def generate_clinical_insights(context_payload: dict, detailed_plan: bool = Fals
 
     return (
         f"{status_note}\n\n"
-        f"### Structured Rehabilitation Protocol — {regions} ({side})\n"
-        f"1. **Precautions & SINSS Guardrails:** Stage **{stage}**, Irritability **{irr}**, Comorbidities: **{comorb}**. Keep intra-session pain <= 3/10.\n"
+        f"### Structured Rehabilitation Protocol — {regions} ({side} | {gender})\n"
+        f"1. **Precautions & SINSS Guardrails:** {visit_type} | Stage **{stage}**, Irritability **{irr}**, Comorbidities: **{comorb}**. Keep intra-session pain <= 3/10.\n"
         f"2. **Phase 1 — Symptom Relief & Mobility (Sessions 1-4):** Indicated electrotherapy/thermal modalities, gentle articular/myofascial release, and pain-free AROM/AAROM (2 sets x 8-10 reps).\n"
         f"3. **Phase 2 — Strength & Kinetic Control (Sessions 5-10):** Progressive isometric (10s holds) to isotonic/eccentric loading and proximal stability drills (3 sets x 10-12 reps).\n"
-        f"4. **Outcome Reassessment:** Re-measure NPRS (Rest/Activity/Night), regional ROM degrees, Oxford MMT grade, and baseline functional outcome score every 4-5 sessions."
+        f"4. **Outcome Reassessment:** Re-measure NPRS (Rest/Activity/Night), regional ROM degrees, Oxford MMT grade, and baseline functional outcome score."
     )
 
